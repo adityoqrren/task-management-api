@@ -19,3 +19,9 @@ export const updateMemberActiveStatusSchema = z.object({
         isActive: z.boolean(),
     }).strict(),
 })
+
+export const transferProjectOwnerSchema = z.object({
+    body: z.object({
+        memberId: z.string().min(1, "memberId is required"),
+    }).strict(),
+})

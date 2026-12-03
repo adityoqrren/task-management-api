@@ -330,3 +330,61 @@ Returns projects sorted by their latest activity timestamp (`lastActivityAt`), w
 }
 ```
 
+
+---
+
+## 8. Project Ownership Transfer
+
+Transfers project ownership to another active member. `memberId` is a `ProjectMembers.id` (not a `Users.id`).
+Only the current project owner can call this endpoint. The previous owner becomes an inactive `MEMBER`,
+the new owner becomes `LEADER`, unfinished task assignments are released, and `DONE` assignments are preserved.
+
+### PATCH /api/projects/:id/owner
+* **Headers**: `Authorization: Bearer <token>`
+* **Input Payload**:
+```json
+{
+  "memberId": "b1ed9d23-9259-415f-9382-26a53b7c5541"
+}
+```
+* **Verified Response (200 OK)**:
+```json
+{
+  "status": "success",
+  "message": "project ownership has been transferred",
+  "data": {
+    "projectId": "09b0fc5b-448d-42d1-b2a5-64cf00f55d59",
+    "previousOwnerId": "88727bcc-79b4-45f0-b3f4-a060a4ee3f3e",
+    "previousOwnerMemberId": "f1eb2b46-3f49-4047-a7e5-bc803d117732",
+    "newOwnerId": "36e5dd19-0468-4427-b7ce-8f8887136b9d",
+    "newOwnerMemberId": "b1ed9d23-9259-415f-9382-26a53b7c5541",
+    "releasedTaskCount": 4
+  }
+}
+```
+
+* **Verified Error (400 Bad Request)** — self-transfer:
+```json
+{
+  "status": "fail",
+  "message": "You cannot transfer ownership to yourself"
+}
+```
+
+* **Verified Error (403 Forbidden)** — archived project:
+```json
+{
+  "status": "fail",
+  "message": "PROJECT_ARCHIVED: project is read-only"
+}
+```
+
+* **Verified Error (409 Conflict)** — concurrent transfer loser:
+```json
+{
+  "status": "fail",
+  "message": "OWNER_TRANSFER_CONFLICT: project ownership changed by another request"
+}
+```
+
+Full guide: `docs/project-owner-transfer-api-guide.md`. Event contract: `docs/project-owner-transfer-events.md`.

@@ -1,4 +1,5 @@
 import prisma from "../../../db/db.js";
+import { ConflictError } from "../../../exceptions/errors.js";
 
 //Manage project
 export const addProject = async (projectData) => {
@@ -233,6 +234,21 @@ export const updateProjectLastActivity = async (projectId) => {
     });
 };
 
+// Shared release predicate for member inactivation. Used by member deactivation and
+// ownership transfer so the two flows can never drift apart.
+export const releaseUnfinishedTaskAssignments = async (tx, projectId, memberId) => {
+    const released = await tx.tasks.updateMany({
+        where: {
+            projectId,
+            assigneeId: memberId,
+            status: { in: ['TODO', 'IN_PROGRESS'] },
+        },
+        data: { assigneeId: null },
+    });
+
+    return released.count;
+};
+
 export const deactivateProjectMemberAndReleaseAssignments = async (projectId, memberId) => {
     return await prisma.$transaction(async (tx) => {
         const member = await tx.projectMembers.update({
@@ -240,16 +256,85 @@ export const deactivateProjectMemberAndReleaseAssignments = async (projectId, me
             data: { isActive: false },
         });
 
-        const released = await tx.tasks.updateMany({
+        const releasedTaskCount = await releaseUnfinishedTaskAssignments(tx, projectId, memberId);
+
+        return { member, releasedTaskCount };
+    });
+};
+
+/*
+ * Ownership transfer is the single atomic unit of this feature. Every write is a
+ * conditional updateMany so lost races become 409s instead of Prisma P2025 errors,
+ * and the project compare-and-set serializes concurrent transfer requests.
+ */
+export const transferProjectOwner = async ({
+    projectId,
+    currentOwnerUserId,
+    previousOwnerMemberId,
+    newOwnerMemberId,
+    newOwnerUserId,
+}) => {
+    return await prisma.$transaction(async (tx) => {
+        const now = new Date();
+
+        const projectUpdate = await tx.projects.updateMany({
             where: {
-                projectId,
-                assigneeId: memberId,
-                status: { in: ['TODO', 'IN_PROGRESS'] },
+                id: projectId,
+                owner: currentOwnerUserId,
+                archivedAt: null,
+                deletedAt: null,
             },
-            data: { assigneeId: null },
+            data: {
+                owner: newOwnerUserId,
+                lastActivityAt: now,
+            },
         });
 
-        return { member, releasedTaskCount: released.count };
+        if (projectUpdate.count === 0) {
+            throw new ConflictError('OWNER_TRANSFER_CONFLICT: project ownership changed by another request');
+        }
+
+        const promoted = await tx.projectMembers.updateMany({
+            where: {
+                id: newOwnerMemberId,
+                projectId,
+                isActive: true,
+            },
+            data: { role: 'LEADER' },
+        });
+
+        if (promoted.count === 0) {
+            throw new ConflictError('OWNER_TRANSFER_CONFLICT: the selected member is no longer an active member');
+        }
+
+        const demoted = await tx.projectMembers.updateMany({
+            where: {
+                id: previousOwnerMemberId,
+                projectId,
+                userId: currentOwnerUserId,
+            },
+            data: { role: 'MEMBER', isActive: false },
+        });
+
+        if (demoted.count === 0) {
+            throw new ConflictError('OWNER_TRANSFER_CONFLICT: previous owner membership changed');
+        }
+
+        // Defensive: the project must never keep a second active LEADER membership.
+        // In normal data this matches nothing.
+        await tx.projectMembers.updateMany({
+            where: {
+                projectId,
+                role: 'LEADER',
+                isActive: true,
+                id: { not: newOwnerMemberId },
+            },
+            data: { role: 'MEMBER' },
+        });
+
+        const releasedTaskCount = await releaseUnfinishedTaskAssignments(tx, projectId, previousOwnerMemberId);
+
+        return { releasedTaskCount };
     });
 };
 

@@ -1,5 +1,5 @@
 import { Prisma, ProjectRole } from '@prisma/client';
-import { addProject, getProjectsByUserId, getProjectById, editProject, deleteProject, addProjectMember, editProjectMemberById, getAllProjectMembers, updateProjectMemberByProjectUserId, getProjectByIdfromAll, getProjectMemberByMemberId, getProjectMemberByUserId, getProjectsByIds, updateProjectLastActivity, archiveProjectWithTasks, unarchiveProjectWithTasks, softDeleteProjectWithTasks, restoreProjectWithTasks, deactivateProjectMemberAndReleaseAssignments } from '../repository/projectRepository.js';
+import { addProject, getProjectsByUserId, getProjectById, editProject, deleteProject, addProjectMember, editProjectMemberById, getAllProjectMembers, updateProjectMemberByProjectUserId, getProjectByIdfromAll, getProjectMemberByMemberId, getProjectMemberByUserId, getProjectsByIds, updateProjectLastActivity, archiveProjectWithTasks, unarchiveProjectWithTasks, softDeleteProjectWithTasks, restoreProjectWithTasks, deactivateProjectMemberAndReleaseAssignments, transferProjectOwner } from '../repository/projectRepository.js';
 import { getUserByIdService, getUserByNameOrUsernameService } from '../../user/service/userService.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../../exceptions/errors.js';
 import { getAllTasksService, getTaskStatisticsByProjectIdService } from '../../task/service/taskService.js';
@@ -10,6 +10,7 @@ import CacheService from '../../../cache/cacheService.js';
 import { generateEventId } from '../../../shared/utils/uuid.js';
 import { sanitizeDescription } from '../../../shared/utils/sanitizeHtml.js';
 import publishEvent from '../../../queue/event/eventPublisher.js';
+import { sendEmailMessage } from '../../../queue/emailProducer.js';
 import StorageService from '../../../storage/storageService.js';
 
 const redisClient = new CacheService();
@@ -241,6 +242,111 @@ export const updateActiveProjectMemberService = async ({ projectId, memberId, is
     }
 
     return updateMemberActiveStatusService({ projectId, memberId, isActive, actorUserId });
+}
+
+export const transferProjectOwnerService = async ({ projectId, memberId, actorUserId }) => {
+    const project = await getProjectById(projectId);
+    assertProjectMutable(project);
+
+    if (project.owner !== actorUserId) {
+        throw new ForbiddenError('Only the project owner can transfer ownership');
+    }
+
+    const newOwnerMember = await getProjectMemberByMemberId(projectId, memberId);
+    if (!newOwnerMember) throw new NotFoundError('Member not found in this project');
+
+    const previousOwnerMember = await getProjectMemberByUserId(projectId, actorUserId);
+    if (!previousOwnerMember) throw new NotFoundError('Previous owner membership not found in this project');
+
+    if (newOwnerMember.userId === actorUserId) {
+        throw new BadRequestError('You cannot transfer ownership to yourself');
+    }
+
+    if (newOwnerMember.isActive !== true) {
+        throw new BadRequestError('The new owner must be an active member of this project');
+    }
+
+    // Freeze everything the response and the event need before the transaction.
+    const projectName = project.name;
+    const previousOwnerUserId = previousOwnerMember.userId;
+    const previousOwnerMemberId = previousOwnerMember.id;
+    const newOwnerUserId = newOwnerMember.userId;
+    const newOwnerMemberId = newOwnerMember.id;
+
+    const assigneeUserIds = await getProjectAssigneeUserIds(projectId);
+
+    // Contact details for the confirmation email (previous owner) and its body (new owner).
+    const [previousOwnerUser, newOwnerUser] = await Promise.all([
+        getUserById(previousOwnerUserId),
+        getUserById(newOwnerUserId),
+    ]);
+
+    const { releasedTaskCount } = await transferProjectOwner({
+        projectId,
+        currentOwnerUserId: actorUserId,
+        previousOwnerMemberId,
+        newOwnerMemberId,
+        newOwnerUserId,
+    });
+
+    await invalidateProjectTaskCache(projectId);
+    await invalidateUserTaskCaches([previousOwnerUserId, newOwnerUserId, ...assigneeUserIds]);
+
+    const occurredAt = new Date().toISOString();
+
+    // Published only after the transaction commits.
+    await publishEvent({
+        id: 'event-' + generateEventId(),
+        type: 'project.owner_transferred',
+        actorId: previousOwnerUserId,
+        occurredAt,
+        payload: {
+            projectId,
+            projectName,
+            previousOwnerId: previousOwnerUserId,
+            newOwnerId: newOwnerUserId,
+            previousOwnerMemberId,
+            newOwnerMemberId,
+            releasedTaskCount,
+        }
+    });
+
+    // Confirm the change to the previous owner. They are the actor, so the notification
+    // worker intentionally skips them; this email is the only direct confirmation they get.
+    if (previousOwnerUser?.email) {
+        const newOwnerName = newOwnerUser?.name ?? 'another member';
+        const newOwnerEmail = newOwnerUser?.email ?? 'unknown email';
+
+        await sendEmailMessage({
+            to: previousOwnerUser.email,
+            subject: 'Project Ownership Transferred',
+            text: `
+                Hello ${previousOwnerUser.name},
+
+                Ownership of the project "${projectName}" was transferred to ${newOwnerName} (${newOwnerEmail}).
+
+                What changed:
+                - You are no longer the owner of this project.
+                - Your project membership role is now MEMBER and your membership is inactive, so you no longer have leader access.
+                - ${releasedTaskCount} of your unfinished task assignment(s) (TODO / IN_PROGRESS) were released.
+                - Your completed (DONE) task assignments were preserved.
+
+                This change was made from your account. If you did not expect it, contact ${newOwnerEmail} or your administrator.
+
+                Project ID: ${projectId}
+                Transferred at: ${occurredAt}
+            `
+        });
+    }
+
+    return {
+        projectId,
+        previousOwnerId: previousOwnerUserId,
+        previousOwnerMemberId,
+        newOwnerId: newOwnerUserId,
+        newOwnerMemberId,
+        releasedTaskCount,
+    };
 }
 
 export const getAllUserProjectsService = async (status, queryParams) => {

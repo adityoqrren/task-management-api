@@ -1,7 +1,7 @@
 import { BadRequestError } from '../../../exceptions/errors.js';
 import { getAllTasksByProjectIdService, getAllTasksService } from '../../task/service/taskService.js';
 import { successPaginationResponse, successResponse } from '../../../shared/utils/response.js';
-import { addProjectMemberService, addNewProjectService, deleteProjectService, getAllUserProjectsService, getProjectByIdService, getProjectMembersService, getMemberTaskSummaryService, updateActiveProjectMemberService, editProjectService, archiveProjectService, unarchiveProjectService, softDeleteProjectService, getProjectByIdFromAllService, restoreSoftDeletedProjectService, getProjectStatisticsService, getRecentProjectTasksService } from '../service/projectService.js';
+import { addProjectMemberService, addNewProjectService, deleteProjectService, getAllUserProjectsService, getProjectByIdService, getProjectMembersService, getMemberTaskSummaryService, updateActiveProjectMemberService, editProjectService, archiveProjectService, unarchiveProjectService, softDeleteProjectService, getProjectByIdFromAllService, restoreSoftDeletedProjectService, getProjectStatisticsService, getRecentProjectTasksService, transferProjectOwnerService } from '../service/projectService.js';
 
 export const handlePostProject = async (req, res, next) => {
     try {
@@ -211,6 +211,23 @@ export const handleUpdateActiveProjectMember = async (req, res, next) => {
         return successResponse(res, (updated.isActive) ? "member has been activated" : "member has been inactivated", updated)
     } catch (err) {
         next(err)
+    }
+}
+
+export const handleTransferProjectOwner = async (req, res, next) => {
+    try {
+        const { id: projectId } = req.params;
+        const { memberId } = req.body;
+
+        const data = await transferProjectOwnerService({
+            projectId,
+            memberId,
+            actorUserId: req.user.id,
+        });
+
+        return successResponse(res, 'project ownership has been transferred', data);
+    } catch (err) {
+        next(err);
     }
 }
 
