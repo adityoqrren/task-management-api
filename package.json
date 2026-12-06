@@ -11,6 +11,7 @@
     "test:rate-limit": "node --env-file=.env.test tests/rateLimiter.test.js",
     "test:member-active": "node --experimental-test-module-mocks --test tests/memberActiveStatus.test.js",
     "test:owner-transfer": "node --experimental-test-module-mocks --test tests/projectOwnerTransfer.test.js",
+    "test:team-workload": "node --experimental-test-module-mocks --test tests/teamWorkload.test.js",
     "prisma:format:dev": "dotenv -e .env.dev -- prisma format",
     "prisma:validate:dev": "dotenv -e .env.dev -- prisma validate",
     "prisma:migrate:dev": "dotenv -e .env.dev -- prisma migrate dev"

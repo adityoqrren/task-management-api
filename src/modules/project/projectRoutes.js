@@ -1,6 +1,6 @@
 import express from 'express';
 import { authenticate } from '../../shared/middlewares/authMiddlewares.js';
-import { handleAddProjectMember, handlePostProject, handleDeleteProject, handleGetProjectById, handleGetProjectMembers, handleGetMemberTaskSummary, handleGetProjects, handleUpdateProject, handleUpdateActiveProjectMember, handleArchiveProject, handleUnarchiveProject, handleSoftDeleteProject, handleGetProjectByIdFromAll, handleGetProjectTasks, handleRestoreSoftDeletedProject, handleGetProjectStatistics, handleGetRecentProjectTasks, handleTransferProjectOwner } from './controller/projectController.js';
+import { handleAddProjectMember, handlePostProject, handleDeleteProject, handleGetProjectById, handleGetProjectMembers, handleGetMemberTaskSummary, handleGetProjectWorkload, handleGetProjects, handleUpdateProject, handleUpdateActiveProjectMember, handleArchiveProject, handleUnarchiveProject, handleSoftDeleteProject, handleGetProjectByIdFromAll, handleGetProjectTasks, handleRestoreSoftDeletedProject, handleGetProjectStatistics, handleGetRecentProjectTasks, handleTransferProjectOwner } from './controller/projectController.js';
 import { checkProjectRole } from '../../shared/middlewares/checkProjectRole.js';
 import { validateRequest } from '../../shared/middlewares/validateRequest.js';
 import { postMemberSchema, postProjectSchema, updateMemberActiveStatusSchema, transferProjectOwnerSchema } from './projectValidation.js';
@@ -109,6 +109,59 @@ router.get('/all/:id', checkProjectRole(['LEADER'], true), handleGetProjectByIdF
  *                 name: "My Project"
  *                 members: []
  */
+/**
+ * @swagger
+ * /api/projects/{projectId}/workload:
+ *   get:
+ *     summary: Get project team workload
+ *     description: >
+ *       Returns member task distribution and per-status task counts for the project.
+ *       Only non-archived, non-deleted tasks are counted. Archived and soft-deleted
+ *       projects are not available. Accessible to active project leaders and members.
+ *     tags: [Projects]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: projectId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Workload retrieved successfully
+ *         content:
+ *           application/json:
+ *             example:
+ *               status: "success"
+ *               data:
+ *                 distribution:
+ *                   totalTasks: 3
+ *                   members:
+ *                     - memberId: "uuid-member"
+ *                       name: "Alice"
+ *                       taskCount: 2
+ *                       percentage: 66.67
+ *                   unassigned:
+ *                     taskCount: 1
+ *                     percentage: 33.33
+ *                 status:
+ *                   members:
+ *                     - memberId: "uuid-member"
+ *                       name: "Alice"
+ *                       todo: 1
+ *                       inProgress: 0
+ *                       done: 1
+ *                   unassigned:
+ *                     todo: 1
+ *                     inProgress: 0
+ *                     done: 0
+ *       403:
+ *         description: Caller is not an active member of the project, or the project is archived
+ *       404:
+ *         description: Project not found or soft-deleted
+ */
+router.get('/:projectId/workload', checkProjectRole(['LEADER', 'MEMBER']), handleGetProjectWorkload);
 router.get('/:id/statistics', checkProjectRole(['LEADER', 'MEMBER']), handleGetProjectStatistics);
 router.get('/:id', checkProjectRole(['LEADER', 'MEMBER']), handleGetProjectById);
 

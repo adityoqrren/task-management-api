@@ -1,5 +1,5 @@
 import { Prisma, ProjectRole } from '@prisma/client';
-import { addProject, getProjectsByUserId, getProjectById, editProject, deleteProject, addProjectMember, editProjectMemberById, getAllProjectMembers, updateProjectMemberByProjectUserId, getProjectByIdfromAll, getProjectMemberByMemberId, getProjectMemberByUserId, getProjectsByIds, updateProjectLastActivity, archiveProjectWithTasks, unarchiveProjectWithTasks, softDeleteProjectWithTasks, restoreProjectWithTasks, deactivateProjectMemberAndReleaseAssignments, transferProjectOwner } from '../repository/projectRepository.js';
+import { addProject, getProjectsByUserId, getProjectById, editProject, deleteProject, addProjectMember, editProjectMemberById, getAllProjectMembers, updateProjectMemberByProjectUserId, getProjectByIdfromAll, getProjectMemberByMemberId, getProjectMemberByUserId, getProjectWorkloadRows, getProjectsByIds, updateProjectLastActivity, archiveProjectWithTasks, unarchiveProjectWithTasks, softDeleteProjectWithTasks, restoreProjectWithTasks, deactivateProjectMemberAndReleaseAssignments, transferProjectOwner } from '../repository/projectRepository.js';
 import { getUserByIdService, getUserByNameOrUsernameService } from '../../user/service/userService.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../../exceptions/errors.js';
 import { getAllTasksService, getTaskStatisticsByProjectIdService } from '../../task/service/taskService.js';
@@ -171,6 +171,94 @@ export const getMemberTaskSummaryService = async ({ projectId, memberId }) => {
         },
         completedTasks: {
             total: done,
+        },
+    };
+};
+
+export const getProjectWorkloadService = async ({ projectId }) => {
+    const project = await getProjectById(projectId);
+    if (!project) throw new NotFoundError('Project not found');
+    // An archived project is read-only and workload reporting is only for active projects.
+    if (project.archivedAt) {
+        throw new ForbiddenError('PROJECT_ARCHIVED: workload is only available for active projects');
+    }
+
+    const { members, taskGroups } = await getProjectWorkloadRows(projectId);
+
+    const emptyCounts = () => ({ todo: 0, inProgress: 0, done: 0 });
+    const statusKeyByStatus = {
+        TODO: 'todo',
+        IN_PROGRESS: 'inProgress',
+        DONE: 'done',
+    };
+
+    const countsByMemberId = new Map();
+    const unassigned = emptyCounts();
+    let totalTasks = 0;
+
+    for (const group of taskGroups) {
+        const count = group._count.status;
+        const key = statusKeyByStatus[group.status];
+        if (!key) continue;
+
+        totalTasks += count;
+
+        if (group.assigneeId === null) {
+            unassigned[key] += count;
+        } else {
+            if (!countsByMemberId.has(group.assigneeId)) {
+                countsByMemberId.set(group.assigneeId, emptyCounts());
+            }
+            countsByMemberId.get(group.assigneeId)[key] += count;
+        }
+    }
+
+    // Active members always appear; inactive members only when they keep DONE work.
+    const includedMembers = members
+        .map((member) => ({
+            memberId: member.id,
+            name: member.user.name,
+            isActive: member.isActive,
+            ...(countsByMemberId.get(member.id) ?? emptyCounts()),
+        }))
+        .filter((member) => member.isActive || member.done > 0)
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+    const roundPercentage = (count) => {
+        if (totalTasks === 0) return 0;
+        return Math.round((count / totalTasks) * 100 * 100) / 100;
+    };
+
+    const distributionMembers = includedMembers.map((member) => {
+        const taskCount = member.todo + member.inProgress + member.done;
+        return {
+            memberId: member.memberId,
+            name: member.name,
+            taskCount,
+            percentage: roundPercentage(taskCount),
+        };
+    });
+
+    const unassignedTaskCount = unassigned.todo + unassigned.inProgress + unassigned.done;
+
+    return {
+        distribution: {
+            totalTasks,
+            members: distributionMembers,
+            unassigned: {
+                taskCount: unassignedTaskCount,
+                percentage: roundPercentage(unassignedTaskCount),
+            },
+        },
+        status: {
+            members: includedMembers.map((member) => ({
+                memberId: member.memberId,
+                name: member.name,
+                todo: member.todo,
+                inProgress: member.inProgress,
+                done: member.done,
+            })),
+            unassigned,
         },
     };
 };

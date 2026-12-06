@@ -394,6 +394,44 @@ export const getAllProjectMembers = async (projectId) => {
     return resultMapped;
 }
 
+export const getProjectWorkloadRows = async (projectId) => {
+    const [members, taskGroups] = await Promise.all([
+        prisma.projectMembers.findMany({
+            where: { projectId },
+            select: {
+                id: true,
+                isActive: true,
+                user: {
+                    select: {
+                        name: true,
+                    }
+                }
+            },
+            orderBy: {
+                user: {
+                    name: 'asc'
+                }
+            }
+        }),
+        prisma.tasks.groupBy({
+            by: ['assigneeId', 'status'],
+            where: {
+                projectId,
+                deletedAt: null,
+                archivedAt: null,
+                status: {
+                    in: ['TODO', 'IN_PROGRESS', 'DONE'],
+                }
+            },
+            _count: {
+                status: true,
+            }
+        })
+    ]);
+
+    return { members, taskGroups };
+};
+
 export const getProjectMemberByUserId = async (projectId, userId) => {
     return await prisma.projectMembers.findFirst({
         where: { projectId, userId }

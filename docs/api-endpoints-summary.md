@@ -388,3 +388,120 @@ the new owner becomes `LEADER`, unfinished task assignments are released, and `D
 ```
 
 Full guide: `docs/project-owner-transfer-api-guide.md`. Event contract: `docs/project-owner-transfer-events.md`.
+
+---
+
+## 9. Team Workload Management
+
+Returns member task distribution and per-status task counts for a project in one response.
+Only non-archived, non-deleted tasks are counted. Active members always appear (even with zero
+tasks); inactive members appear only when they retain `DONE` tasks. Unassigned tasks are a separate
+bucket. Archived and soft-deleted projects are unavailable.
+
+### GET /api/projects/:projectId/workload
+* **Headers**: `Authorization: Bearer <token>`
+* **Permission**: active project `LEADER` or `MEMBER`
+* **Verified Response (200 OK)**:
+```json
+{
+  "status": "success",
+  "data": {
+    "distribution": {
+      "totalTasks": 8,
+      "members": [
+        {
+          "memberId": "183e1d71-4e89-4dae-9fda-d4c50cbd65b0",
+          "name": "WL Active One 71402983",
+          "taskCount": 4,
+          "percentage": 50
+        },
+        {
+          "memberId": "72ad2216-ced9-4d78-a7fb-1fb90e622440",
+          "name": "WL Inactive Done 71402983",
+          "taskCount": 1,
+          "percentage": 12.5
+        },
+        {
+          "memberId": "6c05682e-d2bd-4a2f-a952-6a057be81361",
+          "name": "WL Leader 71402983",
+          "taskCount": 0,
+          "percentage": 0
+        },
+        {
+          "memberId": "cc61c6f3-2e76-472b-a2bb-5af03109e656",
+          "name": "WL No Tasks 71402983",
+          "taskCount": 0,
+          "percentage": 0
+        }
+      ],
+      "unassigned": {
+        "taskCount": 3,
+        "percentage": 37.5
+      }
+    },
+    "status": {
+      "members": [
+        {
+          "memberId": "183e1d71-4e89-4dae-9fda-d4c50cbd65b0",
+          "name": "WL Active One 71402983",
+          "todo": 2,
+          "inProgress": 1,
+          "done": 1
+        },
+        {
+          "memberId": "72ad2216-ced9-4d78-a7fb-1fb90e622440",
+          "name": "WL Inactive Done 71402983",
+          "todo": 0,
+          "inProgress": 0,
+          "done": 1
+        },
+        {
+          "memberId": "6c05682e-d2bd-4a2f-a952-6a057be81361",
+          "name": "WL Leader 71402983",
+          "todo": 0,
+          "inProgress": 0,
+          "done": 0
+        },
+        {
+          "memberId": "cc61c6f3-2e76-472b-a2bb-5af03109e656",
+          "name": "WL No Tasks 71402983",
+          "todo": 0,
+          "inProgress": 0,
+          "done": 0
+        }
+      ],
+      "unassigned": {
+        "todo": 1,
+        "inProgress": 1,
+        "done": 1
+      }
+    }
+  }
+}
+```
+
+* **Verified Error (403 Forbidden)** — outsider:
+```json
+{
+  "status": "fail",
+  "message": "User is not a member of this project"
+}
+```
+
+* **Verified Error (403 Forbidden)** — archived project:
+```json
+{
+  "status": "fail",
+  "message": "PROJECT_ARCHIVED: workload is only available for active projects"
+}
+```
+
+* **Verified Error (404 Not Found)** — soft-deleted project:
+```json
+{
+  "status": "fail",
+  "message": "Project is not found"
+}
+```
+
+Full guide: `docs/team-workload-management-api-guide.md`.

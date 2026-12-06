@@ -1,7 +1,7 @@
 import { BadRequestError } from '../../../exceptions/errors.js';
 import { getAllTasksByProjectIdService, getAllTasksService } from '../../task/service/taskService.js';
 import { successPaginationResponse, successResponse } from '../../../shared/utils/response.js';
-import { addProjectMemberService, addNewProjectService, deleteProjectService, getAllUserProjectsService, getProjectByIdService, getProjectMembersService, getMemberTaskSummaryService, updateActiveProjectMemberService, editProjectService, archiveProjectService, unarchiveProjectService, softDeleteProjectService, getProjectByIdFromAllService, restoreSoftDeletedProjectService, getProjectStatisticsService, getRecentProjectTasksService, transferProjectOwnerService } from '../service/projectService.js';
+import { addProjectMemberService, addNewProjectService, deleteProjectService, getAllUserProjectsService, getProjectByIdService, getProjectMembersService, getMemberTaskSummaryService, getProjectWorkloadService, updateActiveProjectMemberService, editProjectService, archiveProjectService, unarchiveProjectService, softDeleteProjectService, getProjectByIdFromAllService, restoreSoftDeletedProjectService, getProjectStatisticsService, getRecentProjectTasksService, transferProjectOwnerService } from '../service/projectService.js';
 
 export const handlePostProject = async (req, res, next) => {
     try {
@@ -100,6 +100,16 @@ export const handleGetMemberTaskSummary = async (req, res, next) => {
         const { projectId, memberId } = req.params;
         const summary = await getMemberTaskSummaryService({ projectId, memberId });
         return successResponse(res, null, summary);
+    } catch (err) {
+        next(err);
+    }
+};
+
+export const handleGetProjectWorkload = async (req, res, next) => {
+    try {
+        const { projectId } = req.params;
+        const data = await getProjectWorkloadService({ projectId });
+        return successResponse(res, null, data);
     } catch (err) {
         next(err);
     }
