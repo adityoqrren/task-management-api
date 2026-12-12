@@ -79,6 +79,8 @@ Events published:
 
 - `project.created`, `project.updated`, `project.archived`, `project.unarchived`, `project.deleted`, `project.restored`, `project.permanent.deleted`, `project.member.added`, `project.member.deactivated`, `project.member.reactivated`
 - `task.created`, `task.assigned`, `task.unassigned`, `task.completed`, `task.updated`, `task.archived`, `task.unarchived`, `task.deleted`, `task.restored`, `task.permanent.deleted`
+- `task.comment.created`, `task.comment.updated`, `task.comment.deleted`
+- `task.comment.mentioned` — emitted after a comment is created or edited with valid mentions. The notification worker re-validates the current mention state in the database before notifying. See `docs/task-comment-mentioned-event.md`.
 
 Member status events (`project.member.deactivated` / `project.member.reactivated`) are logged and
 the affected member is notified through the workers. The event contract and recipient rules are
@@ -90,7 +92,7 @@ documented in `docs/project-member-status-events.md`.
 `task.restored` notifies the task's assignee when that assignee is still an active project member.
 See `docs/task-restored-event.md`.
 
-Because of this design, the API only reads from the `Notifications` and `ActivityLogs` tables. If the worker services are not running locally, those tables stay empty even though the API works.
+Because of this design, the API only reads from the `Notifications` and `ActivityLogs` tables. The one exception is mention revocation: the API sets `Notifications.revokedAt` for removed comment mentions inside the comment update/delete transaction, so revoked notifications disappear atomically. If the worker services are not running locally, those tables stay empty even though the API works.
 
 ## Requirements
 
@@ -288,6 +290,7 @@ Core entities in `prisma/schema.prisma`:
 - `Tasks`: status (`TODO`, `IN_PROGRESS`, `DONE`), priority, dates, assignee, lifecycle.
 - `TaskAttachments`: R2 object references.
 - `TaskComments`: task discussion.
+- `TaskCommentMentions`: mention occurrences in task comments (`mentionedUserId` plus zero-based, end-exclusive content offsets).
 - `RefreshTokens`: hashed refresh tokens.
 - `Notifications`: produced by the notification worker.
 - `ActivityLogs`: produced by the activity-logs worker.

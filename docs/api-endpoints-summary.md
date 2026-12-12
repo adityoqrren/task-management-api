@@ -505,3 +505,151 @@ bucket. Archived and soft-deleted projects are unavailable.
 ```
 
 Full guide: `docs/team-workload-management-api-guide.md`.
+
+---
+
+## 10. Tag User in Task Comments
+
+Task comments accept an optional `mentions` array. Each entry references a user by `userId` and the
+position of the literal `@username` inside the comment content (zero-based, `startIndex` inclusive,
+`endIndex` exclusive). The API validates offsets, the mention text and active project membership,
+stores one row per occurrence in `TaskCommentMentions`, and publishes `task.comment.mentioned` after
+commit. Editing replaces the mention set, revokes notifications of removed users, and leaves
+unchanged mentions untouched. Comment reads include `mentions`, and `GET /api/projects/:id/members`
+supports `search` + `activeOnly` for autocomplete.
+
+### POST /api/tasks/:taskId/comments
+* **Headers**: `Authorization: Bearer <token>`
+* **Input Payload**:
+```json
+{
+  "content": "@cmbob40482800 please check this. Also @cmbob40482800 and @cmalice40482800, can you review the API?",
+  "mentions": [
+    { "userId": "dde6ca36-db12-4658-946e-e5a5052d8256", "startIndex": 0, "endIndex": 14 },
+    { "userId": "dde6ca36-db12-4658-946e-e5a5052d8256", "startIndex": 39, "endIndex": 53 },
+    { "userId": "a9ef3af4-c975-4d45-9f24-795e8c0915c2", "startIndex": 58, "endIndex": 74 }
+  ]
+}
+```
+* **Verified Response (201 Created)** — abridged, see the guide for the full block:
+```json
+{
+  "status": "success",
+  "message": "comment created",
+  "data": {
+    "id": "09b24de5-68b4-476a-a2eb-e9193e7328c1",
+    "taskId": "a42c02a8-bf42-41b4-8456-d91399367a3c",
+    "content": "@cmbob40482800 please check this. Also @cmbob40482800 and @cmalice40482800, can you review the API?",
+    "user": {
+      "id": "3d959b0e-b1a2-4565-98a6-2516467a3711",
+      "name": "Comment Mention author 40482800",
+      "username": "cmauthor40482800",
+      "email": "cm_author_40482800@test.local"
+    },
+    "mentions": [
+      { "userId": "dde6ca36-db12-4658-946e-e5a5052d8256", "username": "cmbob40482800", "startIndex": 0, "endIndex": 14 },
+      { "userId": "dde6ca36-db12-4658-946e-e5a5052d8256", "username": "cmbob40482800", "startIndex": 39, "endIndex": 53 },
+      { "userId": "a9ef3af4-c975-4d45-9f24-795e8c0915c2", "username": "cmalice40482800", "startIndex": 58, "endIndex": 74 }
+    ]
+  }
+}
+```
+The comment author is always returned as `user`; `GET /comments` returns `id`, `name`, `username`, while
+create/edit also include `email`.
+
+* **Verified Error (400 Bad Request)** — inactive/non-member, wrong offset text, duplicate offset:
+```json
+{ "status": "fail", "message": "MENTION_USER_NOT_ACTIVE_MEMBER: cmoutsider40482800 is not an active member of this project" }
+```
+```json
+{ "status": "fail", "message": "MENTION_TEXT_MISMATCH: mention at index 0 must match @cmbob40482800" }
+```
+```json
+{ "status": "fail", "message": "MENTION_DUPLICATE_OFFSET: more than one mention starts at index 0" }
+```
+
+### Mention avatars
+`mentions[].profilePicture` is a ready-to-use presigned storage URL (valid 1 hour), not the R2 object
+key, and is `null` when the mentioned user has no photo. The same user mentioned twice in one comment
+gets the same URL; each object key is signed only once per request. Verified (2026-12-09) with Bob's
+avatar set to `test/mentions/bob_40482800.png`:
+
+```json
+{
+  "userId": "dde6ca36-db12-4658-946e-e5a5052d8256",
+  "username": "cmbob40482800",
+  "profilePicture": "https://task-management-files.fa128a149324158cc60dccba844f289e.r2.cloudflarestorage.com/test/mentions/bob_40482800.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=098262ae62f89e8f1b17d3178233c876%2F20261209%2Fauto%2Fs3%2Faws4_request&X-Amz-Date=20261209T182124Z&X-Amz-Expires=3600&X-Amz-Signature=93c42428ca099e198451483038b6d08bc7f03f8474c8ae5daade1b131be35f89&X-Amz-SignedHeaders=host&x-amz-checksum-mode=ENABLED&x-id=GetObject",
+  "startIndex": 0,
+  "endIndex": 14
+}
+```
+
+### GET /api/projects/:id/members?search=&activeOnly=true
+Returns active members whose `username` or `name` contains `search`, for mention autocomplete.
+
+```json
+{
+  "status": "success",
+  "data": [
+    {
+      "memberId": "271ac08c-27ad-43bd-ab4f-7981203e522b",
+      "userId": "dde6ca36-db12-4658-946e-e5a5052d8256",
+      "name": "Comment Mention bob 40482800",
+      "username": "cmbob40482800",
+      "profilePicture": "test/mentions/bob_40482800.png",
+      "role": "MEMBER",
+      "isActive": true,
+      "joinedAt": "2026-12-09T18:21:23.778Z"
+    }
+  ]
+}
+```
+
+### GET /api/notifications (response change)
+
+Notification responses now include two additional fields, because mention revocation is persisted on
+the row:
+
+| New field | Type | Meaning |
+|---|---|---|
+| `commentId` | `string \| null` | Comment that produced a mention notification; `null` for non-mention types |
+| `revokedAt` | `string \| null` | When the notification was revoked; `null` while it is valid |
+
+`GET /api/notifications` excludes revoked rows, and `GET /api/notifications/unread-count` no longer
+counts them. `PATCH /api/notifications/:id/read` and `PATCH /api/notifications/read-all` ignore
+revoked rows (marking a revoked notification as read returns 404, mark-all-read skips them).
+
+* **Headers**: `Authorization: Bearer <token>`
+* **Verified Response (200 OK)** — relevant row from a mention notification:
+
+```json
+{
+  "id": "14bacc40-32f3-48f8-8d89-967b16f10fcc",
+  "eventId": "event-39330265-0df3-435a-b0da-b20ccd36f97c",
+  "type": "task.comment.mentioned",
+  "recipientId": "dde6ca36-db12-4658-946e-e5a5052d8256",
+  "actorId": "3d959b0e-b1a2-4565-98a6-2516467a3711",
+  "title": "New Mention",
+  "message": "Comment Mention author 40482800 mentioned you in a comment on task \"Mention Task 40482800\" in project \"Comment Mentions 40482800\".",
+  "entityType": "task",
+  "entityId": "a42c02a8-bf42-41b4-8456-d91399367a3c",
+  "projectId": "171ba3f6-8764-4202-8ddb-e4461aa54cfd",
+  "commentId": "cfd3a7d2-e474-478e-92d1-58772b31b4c2",
+  "isRead": false,
+  "revokedAt": null,
+  "createdAt": "2026-12-09T18:21:26.244Z"
+}
+```
+
+* **Verified Response (200 OK)** — `GET /api/notifications/unread-count` (shape unchanged, Alice before removal):
+
+```json
+{ "status": "success", "data": { "count": 2 } }
+```
+
+Alice's count was `2` before she was removed from the comment and `1` afterwards; the revoked
+mention notification disappeared from her list and from the unread count. The full before/after
+payloads are in `docs/task-comment-mentions-api-guide.md` section 6.
+
+Full guide: `docs/task-comment-mentions-api-guide.md`. Event contract:
+`docs/task-comment-mentioned-event.md`. Verification: **16/16 checks passed** on 2026-12-09.

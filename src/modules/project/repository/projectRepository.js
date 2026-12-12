@@ -360,9 +360,25 @@ export const addProjectMember = async (data) => {
     };
 };
 
-export const getAllProjectMembers = async (projectId) => {
+export const getAllProjectMembers = async (projectId, { search, activeOnly } = {}) => {
+    const searchTerm = typeof search === 'string' ? search.trim() : '';
+
     const result = await prisma.projectMembers.findMany({
-        where: { projectId }, select: {
+        where: {
+            projectId,
+            ...(activeOnly ? { isActive: true } : {}),
+            ...(searchTerm
+                ? {
+                    user: {
+                        OR: [
+                            { username: { contains: searchTerm, mode: 'insensitive' } },
+                            { name: { contains: searchTerm, mode: 'insensitive' } },
+                        ],
+                    },
+                }
+                : {}),
+        },
+        select: {
             id: true,
             user: {
                 select: {

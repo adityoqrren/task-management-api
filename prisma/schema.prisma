@@ -23,13 +23,14 @@ model Users {
   createdAt      DateTime @default(now()) @map("created_at")
 
   //Relation
-  projects         Projects[]        @relation("ProjectLeader")
+  projects         Projects[]            @relation("ProjectLeader")
   projectMembers   ProjectMembers[]
   refreshTokens    RefreshTokens[]
-  activities       ActivityLogs[]    @relation("ActivityLogActor")
-  targetActivities ActivityLogs[]    @relation("ActivityLogTarget")
+  activities       ActivityLogs[]        @relation("ActivityLogActor")
+  targetActivities ActivityLogs[]        @relation("ActivityLogTarget")
   taskComments     TaskComments[]
   taskAttachments  TaskAttachments[]
+  commentMentions  TaskCommentMentions[]
 }
 
 model Projects {
@@ -133,11 +134,28 @@ model TaskComments {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   // Relations
-  task Tasks @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  user Users @relation(fields: [userId], references: [id])
+  task     Tasks                 @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user     Users                 @relation(fields: [userId], references: [id])
+  mentions TaskCommentMentions[]
 
   @@index([taskId, createdAt])
   @@index([userId])
+}
+
+model TaskCommentMentions {
+  id              String   @id @default(uuid())
+  taskCommentId   String   @map("task_comment_id")
+  mentionedUserId String   @map("mentioned_user_id")
+  startIndex      Int      @map("start_index")
+  endIndex        Int      @map("end_index")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  // Relations
+  taskComment   TaskComments @relation(fields: [taskCommentId], references: [id], onDelete: Cascade)
+  mentionedUser Users        @relation(fields: [mentionedUserId], references: [id])
+
+  @@unique([taskCommentId, startIndex])
+  @@index([mentionedUserId])
 }
 
 model Authentications {
@@ -177,14 +195,18 @@ model Notifications {
   entityId   String?
 
   projectId String?
+  commentId String? @map("comment_id")
 
   isRead Boolean @default(false)
+
+  revokedAt DateTime? @map("revoked_at")
 
   createdAt DateTime @default(now())
 
   @@unique([eventId, recipientId])
   @@index([recipientId, createdAt(sort: Desc)])
   @@index([recipientId, isRead])
+  @@index([commentId])
 }
 
 model ActivityLogs {

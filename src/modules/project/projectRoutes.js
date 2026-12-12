@@ -409,6 +409,10 @@ router.post('/members', validateRequest(postMemberSchema), checkProjectRole(['LE
  * /api/projects/{id}/members:
  *   get:
  *     summary: Get project members
+ *     description: >
+ *       Returns every member of the project. Optional query parameters support the mention
+ *       autocomplete: `search` matches username or display name (case-insensitive) and
+ *       `activeOnly=true` keeps only active members.
  *     tags: [Projects]
  *     security:
  *       - bearerAuth: []
@@ -416,6 +420,18 @@ router.post('/members', validateRequest(postMemberSchema), checkProjectRole(['LE
  *       - in: path
  *         name: id
  *         required: true
+ *       - in: query
+ *         name: search
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Case-insensitive match on username or name
+ *       - in: query
+ *         name: activeOnly
+ *         required: false
+ *         schema:
+ *           type: boolean
+ *         description: When true, only active members are returned
  *     responses:
  *       200:
  *         description: List of members retrieved successfully
@@ -424,9 +440,15 @@ router.post('/members', validateRequest(postMemberSchema), checkProjectRole(['LE
  *             example:
  *               status: "success"
  *               data:
- *                 - id: "uuid-member-1"
+ *                 - memberId: "uuid-member-1"
  *                   userId: "uuid-user-1"
+ *                   name: "Bob"
+ *                   username: "bob"
+ *                   profilePicture: null
  *                   role: "MEMBER"
+ *                   isActive: true
+ *                   joinedAt: "2026-12-08T10:00:00.000Z"
+ *                   photoProfile: null
  */
 router.get('/:id/members/', checkProjectRole(['LEADER', 'MEMBER']), handleGetProjectMembers);
 

@@ -1,4 +1,24 @@
 import prisma from "../../../db/db.js";
+import { revokeAllCommentMentionNotifications, revokeCommentMentionNotifications } from "../../notification/repository/notificationRepository.js";
+
+const mentionInclude = {
+  orderBy: {
+    startIndex: "asc",
+  },
+  select: {
+    id: true,
+    startIndex: true,
+    endIndex: true,
+    mentionedUser: {
+      select: {
+        id: true,
+        username: true,
+        name: true,
+        profilePicture: true,
+      },
+    },
+  },
+};
 
 const taskCommentInclude = {
   task: {
@@ -19,9 +39,11 @@ const taskCommentInclude = {
     select: {
       id: true,
       name: true,
+      username: true,
       email: true,
     },
   },
+  mentions: mentionInclude,
 };
 
 export const getTaskComments = async ({
@@ -61,8 +83,10 @@ export const getTaskComments = async ({
         select: {
           id: true,
           name: true,
+          username: true,
         },
       },
+      mentions: mentionInclude,
     },
   });
 
@@ -95,31 +119,124 @@ export const getTaskCommentById = async (commentId) => {
   });
 };
 
-export const createTaskComment = async (data) => {
-  return prisma.taskComments.create({
-    data,
-    include: taskCommentInclude,
+export const getTaskCommentMentionedUserIds = async (commentId) => {
+  const mentions = await prisma.taskCommentMentions.findMany({
+    where: {
+      taskCommentId: commentId,
+    },
+    select: {
+      mentionedUserId: true,
+    },
   });
+
+  return [...new Set(mentions.map((mention) => mention.mentionedUserId))];
 };
 
-export const updateTaskComment = async ({
-  commentId,
-  data,
+export const createTaskCommentWithMentions = async ({
+  taskId,
+  userId,
+  content,
+  mentions = [],
 }) => {
-  return prisma.taskComments.update({
-    where: {
-      id: commentId,
-    },
-    data,
-    include: taskCommentInclude,
+  return prisma.$transaction(async (tx) => {
+    const comment = await tx.taskComments.create({
+      data: {
+        taskId,
+        userId,
+        content,
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (mentions.length > 0) {
+      await tx.taskCommentMentions.createMany({
+        data: mentions.map((mention) => ({
+          taskCommentId: comment.id,
+          mentionedUserId: mention.mentionedUserId,
+          startIndex: mention.startIndex,
+          endIndex: mention.endIndex,
+        })),
+      });
+    }
+
+    return tx.taskComments.findUnique({
+      where: {
+        id: comment.id,
+      },
+      include: taskCommentInclude,
+    });
   });
 };
 
-export const deleteTaskComment = async (commentId) => {
-  return prisma.taskComments.delete({
-    where: {
-      id: commentId,
-    },
-    include: taskCommentInclude,
+/*
+ * Full replacement: the caller always sends the complete new mention set.
+ * Notifications of users that are no longer mentioned are revoked in the same
+ * transaction, after the new set has been written.
+ */
+export const updateTaskCommentWithMentions = async ({
+  commentId,
+  content,
+  mentions = [],
+  removedMentionedUserIds = [],
+}) => {
+  return prisma.$transaction(async (tx) => {
+    await tx.taskComments.update({
+      where: {
+        id: commentId,
+      },
+      data: {
+        content,
+      },
+    });
+
+    await tx.taskCommentMentions.deleteMany({
+      where: {
+        taskCommentId: commentId,
+      },
+    });
+
+    if (mentions.length > 0) {
+      await tx.taskCommentMentions.createMany({
+        data: mentions.map((mention) => ({
+          taskCommentId: commentId,
+          mentionedUserId: mention.mentionedUserId,
+          startIndex: mention.startIndex,
+          endIndex: mention.endIndex,
+        })),
+      });
+    }
+
+    if (removedMentionedUserIds.length > 0) {
+      await revokeCommentMentionNotifications({
+        commentId,
+        recipientIds: removedMentionedUserIds,
+        client: tx,
+      });
+    }
+
+    return tx.taskComments.findUnique({
+      where: {
+        id: commentId,
+      },
+      include: taskCommentInclude,
+    });
+  });
+};
+
+export const deleteTaskCommentWithMentions = async (commentId) => {
+  return prisma.$transaction(async (tx) => {
+    await revokeAllCommentMentionNotifications({
+      commentId,
+      client: tx,
+    });
+
+    return tx.taskComments.delete({
+      where: {
+        id: commentId,
+      },
+      include: taskCommentInclude,
+    });
   });
 };

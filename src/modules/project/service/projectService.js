@@ -126,8 +126,8 @@ export const addProjectMemberService = async ({ projectId, userId }) => {
     }
 }
 
-export const getProjectMembersService = async (projectId) => {
-    const members = await getAllProjectMembers(projectId);
+export const getProjectMembersService = async (projectId, { search, activeOnly } = {}) => {
+    const members = await getAllProjectMembers(projectId, { search, activeOnly });
     const membersWithPhoto = await Promise.all(
         members.map(async (member) => {
             let photoProfile = null;

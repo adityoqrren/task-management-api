@@ -1,20 +1,26 @@
 import {
   countTaskComments,
-  createTaskComment,
-  deleteTaskComment,
+  createTaskCommentWithMentions,
+  deleteTaskCommentWithMentions,
   getTaskCommentById,
+  getTaskCommentMentionedUserIds,
   getTaskComments,
-  updateTaskComment,
+  updateTaskCommentWithMentions,
 } from "../repository/taskCommentRepository.js";
 
 import { updateProjectLastActivityService } from "../../project/service/projectService.js";
 import { getTaskById } from "../../task/repository/taskRepository.js";
 import { getProjectByIdfromAll } from "../../project/repository/projectRepository.js";
+import { getUserById } from "../../user/repository/userRepository.js";
 import { assertTaskMutable } from "../../../shared/utils/lifecycle.js";
 import { NotFoundError } from "../../../exceptions/errors.js";
 import publishEvent from "../../../queue/event/eventPublisher.js";
 import { generateEventId } from "../../../shared/utils/uuid.js";
 import { decodeCursor, encodeCursor } from "../../../shared/utils/cursor.js";
+import { validateCommentMentions } from "../taskCommentMentionValidation.js";
+import StorageService from "../../../storage/storageService.js";
+
+const storageService = new StorageService();
 
 const COMMENT_PREVIEW_LENGTH = 100;
 
@@ -23,6 +29,7 @@ const assertTaskCommentMutable = async (taskId) => {
   const task = await getTaskById(taskId, false);
   const project = await getProjectByIdfromAll(task?.projectId);
   assertTaskMutable(task, project);
+  return task;
 };
 
 const getCommentPreview = (content) => {
@@ -31,6 +38,94 @@ const getCommentPreview = (content) => {
   }
 
   return `${content.substring(0, COMMENT_PREVIEW_LENGTH)}...`;
+};
+
+/*
+ * Mention avatars are stored as R2 object keys. The API returns a ready-to-use
+ * presigned URL instead, cached per request so repeated mentions (or the same
+ * user across comments) only sign once.
+ */
+const createProfilePictureUrlResolver = () => {
+  const cache = new Map();
+
+  return async (objectKey) => {
+    if (!objectKey) return null;
+
+    if (!cache.has(objectKey)) {
+      cache.set(
+        objectKey,
+        storageService.createPreSignedUrl({
+          bucket: process.env.R2_BUCKET_NAME,
+          key: objectKey,
+        }),
+      );
+    }
+
+    return cache.get(objectKey);
+  };
+};
+
+/*
+ * The repository returns mentions with the mentioned user nested; the API
+ * contract exposes a flat mention object identified by userId.
+ */
+const mapCommentMentions = async (
+  comment,
+  resolveProfilePictureUrl = createProfilePictureUrlResolver(),
+) => {
+  if (!comment) return comment;
+
+  const { mentions, ...rest } = comment;
+
+  const mappedMentions = await Promise.all(
+    (mentions ?? []).map(async (mention) => ({
+      id: mention.id,
+      userId: mention.mentionedUser.id,
+      username: mention.mentionedUser.username,
+      name: mention.mentionedUser.name,
+      profilePicture: await resolveProfilePictureUrl(mention.mentionedUser.profilePicture),
+      startIndex: mention.startIndex,
+      endIndex: mention.endIndex,
+    })),
+  );
+
+  return {
+    ...rest,
+    mentions: mappedMentions,
+  };
+};
+
+const getUniqueMentionedUserIds = (comment) => {
+  return [
+    ...new Set((comment.mentions ?? []).map((mention) => mention.mentionedUser.id)),
+  ];
+};
+
+const publishCommentMentionedEvent = async ({
+  actorId,
+  actorName,
+  comment,
+  mentionedUserIds,
+}) => {
+  if (mentionedUserIds.length === 0) return;
+
+  await publishEvent({
+    id: `event-${generateEventId()}`,
+    type: "task.comment.mentioned",
+    actorId,
+    occurredAt: new Date().toISOString(),
+    payload: {
+      commentId: comment.id,
+      taskId: comment.task.id,
+      taskTitle: comment.task.title,
+      projectId: comment.task.project.id,
+      projectName: comment.task.project.name,
+      commentOwnerId: comment.user.id,
+      actorName: actorName ?? null,
+      commentPreview: getCommentPreview(comment.content),
+      mentionedUserIds,
+    },
+  });
 };
 
 export const getTaskCommentsService = async ({
@@ -57,8 +152,12 @@ export const getTaskCommentsService = async ({
       })
       : null;
 
+  const resolveProfilePictureUrl = createProfilePictureUrlResolver();
+
   return {
-    comments,
+    comments: await Promise.all(
+      comments.map((comment) => mapCommentMentions(comment, resolveProfilePictureUrl)),
+    ),
     total,
     nextCursor
   };
@@ -68,13 +167,30 @@ export const createTaskCommentService = async ({
   userId,
   taskId,
   content,
+  mentions = [],
 }) => {
-  await assertTaskCommentMutable(taskId);
+  const task = await assertTaskCommentMutable(taskId);
 
-  const comment = await createTaskComment({
+  const normalizedMentions = await validateCommentMentions({
+    content,
+    mentions,
+    projectId: task.projectId,
+  });
+
+  const comment = await createTaskCommentWithMentions({
     taskId,
     userId,
     content,
+    mentions: normalizedMentions,
+  });
+
+  const actor = await getUserById(userId);
+
+  await publishCommentMentionedEvent({
+    actorId: userId,
+    actorName: actor?.name ?? null,
+    comment,
+    mentionedUserIds: getUniqueMentionedUserIds(comment),
   });
 
   //publish task.comment.created event to queue
@@ -98,22 +214,46 @@ export const createTaskCommentService = async ({
 
   await updateProjectLastActivityService(comment.task.projectId);
 
-  return comment;
+  return mapCommentMentions(comment);
 };
 
 export const updateTaskCommentService = async ({
   actorId,
   commentId,
   content,
+  mentions = [],
 }) => {
   const existingComment = await getTaskCommentById(commentId);
   await assertTaskCommentMutable(existingComment?.taskId);
 
-  const comment = await updateTaskComment({
+  const normalizedMentions = await validateCommentMentions({
+    content,
+    mentions,
+    projectId: existingComment.task.projectId,
+  });
+
+  const nextMentionedUserIds = [
+    ...new Set(normalizedMentions.map((mention) => mention.mentionedUserId)),
+  ];
+  const previousMentionedUserIds = await getTaskCommentMentionedUserIds(commentId);
+  const removedMentionedUserIds = previousMentionedUserIds.filter(
+    (userId) => !nextMentionedUserIds.includes(userId),
+  );
+
+  const comment = await updateTaskCommentWithMentions({
     commentId,
-    data: {
-      content,
-    },
+    content,
+    mentions: normalizedMentions,
+    removedMentionedUserIds,
+  });
+
+  const actor = await getUserById(actorId);
+
+  await publishCommentMentionedEvent({
+    actorId,
+    actorName: actor?.name ?? null,
+    comment,
+    mentionedUserIds: getUniqueMentionedUserIds(comment),
   });
 
   //publish task.comment.updated event to queue
@@ -137,7 +277,7 @@ export const updateTaskCommentService = async ({
 
   await updateProjectLastActivityService(comment.task.projectId);
 
-  return comment;
+  return mapCommentMentions(comment);
 };
 
 export const deleteTaskCommentService = async ({
@@ -147,7 +287,7 @@ export const deleteTaskCommentService = async ({
   const existingComment = await getTaskCommentById(commentId);
   await assertTaskCommentMutable(existingComment?.taskId);
 
-  const comment = await deleteTaskComment(commentId);
+  const comment = await deleteTaskCommentWithMentions(commentId);
 
   //publish task.comment.deleted event to queue
   await publishEvent({
@@ -170,5 +310,5 @@ export const deleteTaskCommentService = async ({
 
   await updateProjectLastActivityService(comment.task.projectId);
 
-  return comment;
+  return mapCommentMentions(comment);
 };

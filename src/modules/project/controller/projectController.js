@@ -88,7 +88,11 @@ export const handleGetProjects = async (req, res, next) => {
 
 export const handleGetProjectMembers = async (req, res, next) => {
     try {
-        const project = await getProjectMembersService(req.params.id)
+        const { search, activeOnly } = req.query;
+        const project = await getProjectMembersService(req.params.id, {
+            search,
+            activeOnly: activeOnly === 'true',
+        })
         return successResponse(res, null, project);
     } catch (err) {
         next(err)

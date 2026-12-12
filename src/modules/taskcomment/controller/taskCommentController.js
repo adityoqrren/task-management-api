@@ -35,12 +35,13 @@ export const handlePostTaskComment = async (req, res, next) => {
   try {
     const { id: userId } = req.user;
     const { taskId } = req.params;
-    const { content } = req.body;
+    const { content, mentions } = req.body;
 
     const comment = await createTaskCommentService({
       userId,
       taskId,
       content,
+      mentions,
     });
 
     return successResponse(res, "comment created", {
@@ -51,6 +52,7 @@ export const handlePostTaskComment = async (req, res, next) => {
       createdAt: comment.createdAt,
       updatedAt: comment.updatedAt,
       user: comment.user,
+      mentions: comment.mentions,
     }, 201);
   } catch (error) {
     next(error);
@@ -61,12 +63,13 @@ export const handleUpdateTaskComment = async (req, res, next) => {
   try {
     const { id: actorId } = req.user;
     const { commentId } = req.params;
-    const { content } = req.body;
+    const { content, mentions } = req.body;
 
     const updatedComment = await updateTaskCommentService({
       actorId,
       commentId,
       content,
+      mentions,
     });
 
     return successResponse(res, "success updating task comment", updatedComment);
