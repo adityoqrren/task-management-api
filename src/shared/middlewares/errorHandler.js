@@ -30,10 +30,13 @@ function errorHandler(err, req, res, next) {
   // 2. AppError (custom)
   if (err.isOperational) {
     // Expected errors
-    return res.status(err.statusCode).json({
+    const body = {
       status: 'fail',
+      ...(err.code ? { code: err.code } : {}),
       message: err.message,
-    });
+    };
+
+    return res.status(err.statusCode).json(body);
   }
 
   // 3. Not expected errors

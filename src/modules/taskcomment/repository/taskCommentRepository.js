@@ -1,5 +1,7 @@
 import prisma from "../../../db/db.js";
+import { CommentEditWindowExpiredError, NotFoundError } from "../../../exceptions/errors.js";
 import { revokeAllCommentMentionNotifications, revokeCommentMentionNotifications } from "../../notification/repository/notificationRepository.js";
+import { COMMENT_EDIT_WINDOW_MS } from "../commentEditWindow.js";
 
 const mentionInclude = {
   orderBy: {
@@ -180,16 +182,43 @@ export const updateTaskCommentWithMentions = async ({
   content,
   mentions = [],
   removedMentionedUserIds = [],
+  now = undefined,
 }) => {
   return prisma.$transaction(async (tx) => {
-    await tx.taskComments.update({
+    // Atomic deadline guard: only update the row if it is still inside the
+    // edit window at write time. If no row matches, distinguish missing from
+    // expired and abort the whole transaction.
+    const checkTime = now ?? new Date();
+    const cutoff = new Date(checkTime.getTime() - COMMENT_EDIT_WINDOW_MS);
+    const updated = await tx.taskComments.updateMany({
       where: {
         id: commentId,
+        createdAt: {
+          gt: cutoff,
+        },
       },
       data: {
         content,
       },
     });
+
+    if (updated.count === 0) {
+      const existing = await tx.taskComments.findUnique({
+        where: {
+          id: commentId,
+        },
+        select: {
+          id: true,
+          createdAt: true,
+        },
+      });
+
+      if (!existing) {
+        throw new NotFoundError("Comment not found");
+      }
+
+      throw new CommentEditWindowExpiredError();
+    }
 
     await tx.taskCommentMentions.deleteMany({
       where: {

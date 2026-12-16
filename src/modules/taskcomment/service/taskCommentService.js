@@ -18,6 +18,7 @@ import publishEvent from "../../../queue/event/eventPublisher.js";
 import { generateEventId } from "../../../shared/utils/uuid.js";
 import { decodeCursor, encodeCursor } from "../../../shared/utils/cursor.js";
 import { validateCommentMentions } from "../taskCommentMentionValidation.js";
+import { assertCommentEditWindowOpen } from "../commentEditWindow.js";
 import StorageService from "../../../storage/storageService.js";
 
 const storageService = new StorageService();
@@ -75,7 +76,10 @@ const mapCommentMentions = async (
 ) => {
   if (!comment) return comment;
 
+  // `task` is only loaded so services can publish events and touch project
+  // activity; it is not part of the comment response contract.
   const { mentions, ...rest } = comment;
+  delete rest.task;
 
   const mappedMentions = await Promise.all(
     (mentions ?? []).map(async (mention) => ({
@@ -222,9 +226,11 @@ export const updateTaskCommentService = async ({
   commentId,
   content,
   mentions = [],
+  now = new Date(),
 }) => {
   const existingComment = await getTaskCommentById(commentId);
   await assertTaskCommentMutable(existingComment?.taskId);
+  assertCommentEditWindowOpen(existingComment.createdAt, now);
 
   const normalizedMentions = await validateCommentMentions({
     content,

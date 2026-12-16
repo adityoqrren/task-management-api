@@ -253,8 +253,8 @@ Base path: `/api`. Interactive documentation is available at `/api-docs`.
 | DELETE | `/api/tasks/:taskId/attachments/:attachmentId` | Delete attachment |
 | GET | `/api/tasks/:taskId/comments` | List task comments |
 | POST | `/api/tasks/:taskId/comments` | Add a comment |
-| PATCH | `/api/tasks/:taskId/comments/:commentId` | Edit a comment |
-| DELETE | `/api/tasks/:taskId/comments/:commentId` | Delete a comment |
+| PATCH | `/api/tasks/:taskId/comments/:commentId` | Edit a comment (owner only, within 10 minutes of `createdAt`; expired edits return 403 `COMMENT_EDIT_WINDOW_EXPIRED`) |
+| DELETE | `/api/tasks/:taskId/comments/:commentId` | Delete a comment (not restricted by the edit window) |
 
 ### Notifications
 

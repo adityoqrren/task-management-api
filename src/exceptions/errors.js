@@ -14,8 +14,14 @@ export class UnauthorizedError extends AppError {
 }
 
 export class ForbiddenError extends AppError {
-  constructor(message = "Forbidden") {
-    super(message, 403);
+  constructor(message = "Forbidden", code = undefined) {
+    super(message, 403, code);
+  }
+}
+
+export class CommentEditWindowExpiredError extends ForbiddenError {
+  constructor(message = "The comment editing period has expired.") {
+    super(message, "COMMENT_EDIT_WINDOW_EXPIRED");
   }
 }
 

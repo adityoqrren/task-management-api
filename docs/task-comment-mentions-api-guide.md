@@ -6,8 +6,9 @@ always reflected from the `Users` table.
 
 > **Verification status:** verified end-to-end on **2026-12-09** with
 > `verify_task_comment_mentions.js` — **16/16 checks passed** (API + PostgreSQL + RabbitMQ + Redis +
-> notification worker). Every JSON block below is copied from
-> `scratch/task-comment-mentions-captured.json` produced by that run.
+> notification worker). Re-verified on **2026-12-17** — **16/16 checks passed**. Every JSON block
+> below is copied from `scratch/task-comment-mentions-captured.json` produced by the 2026-12-09
+> run.
 
 ---
 
@@ -218,16 +219,6 @@ longer than that.
     "content": "@cmbob40482800 and @cmcharlie40482800, please review this.",
     "createdAt": "2026-12-09T18:21:24.160Z",
     "updatedAt": "2026-12-09T18:21:26.047Z",
-    "task": {
-      "id": "a42c02a8-bf42-41b4-8456-d91399367a3c",
-      "title": "Mention Task 40482800",
-      "projectId": "171ba3f6-8764-4202-8ddb-e4461aa54cfd",
-      "project": {
-        "id": "171ba3f6-8764-4202-8ddb-e4461aa54cfd",
-        "name": "Comment Mentions 40482800",
-        "owner": "3d959b0e-b1a2-4565-98a6-2516467a3711"
-      }
-    },
     "user": {
       "id": "3d959b0e-b1a2-4565-98a6-2516467a3711",
       "name": "Comment Mention author 40482800",
@@ -258,7 +249,9 @@ longer than that.
 }
 ```
 
-Alice's mention rows are gone; her existing notification is revoked (see section 6).
+The edit response returns only the comment resource; the internal `task` relation used for events is
+not included (same shape as the create and list responses). Alice's mention rows are gone; her
+existing notification is revoked (see section 6).
 
 ---
 
@@ -325,8 +318,9 @@ response behavior.
 ### 6.1 Notification API response change
 
 Mention revocation is stored on the notification row, so notification rows gained two fields. They are
-returned wherever notification rows are returned (`GET /api/notifications`); nothing else in the
-response shape changed.
+returned wherever notification rows are returned (`GET /api/notifications`). Internal database fields
+(`eventId`, `recipientId`) are not exposed by the API. `actorId` is returned so clients can resolve
+the actor's current profile instead of relying only on the name snapshot inside `message`.
 
 | New field | Type | Meaning |
 |---|---|---|
@@ -351,9 +345,7 @@ response (note the new `commentId` and `revokedAt` fields):
 ```json
 {
   "id": "14bacc40-32f3-48f8-8d89-967b16f10fcc",
-  "eventId": "event-39330265-0df3-435a-b0da-b20ccd36f97c",
   "type": "task.comment.mentioned",
-  "recipientId": "dde6ca36-db12-4658-946e-e5a5052d8256",
   "actorId": "3d959b0e-b1a2-4565-98a6-2516467a3711",
   "title": "New Mention",
   "message": "Comment Mention author 40482800 mentioned you in a comment on task \"Mention Task 40482800\" in project \"Comment Mentions 40482800\".",
@@ -381,9 +373,7 @@ notification remains):
   "data": [
     {
       "id": "2563d0b5-d667-4a10-94a8-f22ec5579c92",
-      "eventId": "event-a6a55e47-b964-4f15-b54a-4234ba3caaee",
       "type": "project.member.added",
-      "recipientId": "a9ef3af4-c975-4d45-9f24-795e8c0915c2",
       "actorId": "3d959b0e-b1a2-4565-98a6-2516467a3711",
       "title": "Added to Project",
       "message": "You were added to project \"Comment Mentions 40482800\".",

@@ -167,11 +167,14 @@ router.post(
  *   patch:
  *     summary: Edit a comment and synchronize its mentions
  *     description: >
- *       Only the comment owner can edit. The submitted `mentions` array is the complete new
- *       mention set: existing mention rows are replaced in one transaction. Notifications of
- *       users that were removed are revoked, users that stay mentioned keep their existing
- *       notification, and users that were added become eligible for a new notification.
- *       Mention avatars are returned as presigned storage URLs.
+ *       Only the comment owner can edit, and only within 10 minutes of the comment's
+ *       `createdAt`. The deadline is fixed at creation time and is never reset by an edit.
+ *       Requests at or after the deadline are rejected with HTTP 403 and
+ *       `code: "COMMENT_EDIT_WINDOW_EXPIRED"` without changing any data. The submitted
+ *       `mentions` array is the complete new mention set: existing mention rows are replaced
+ *       in one transaction. Notifications of users that were removed are revoked, users that
+ *       stay mentioned keep their existing notification, and users that were added become
+ *       eligible for a new notification. Mention avatars are returned as presigned storage URLs.
  *     tags: [Task Comments]
  *     security:
  *       - bearerAuth: []
@@ -229,7 +232,9 @@ router.post(
  *       400:
  *         description: Invalid mention payload or comment content
  *       403:
- *         description: Caller is not the comment owner or not an active project member
+ *         description: >
+ *           Caller is not the comment owner/active project member, or the comment is past
+ *           its edit window (`code: "COMMENT_EDIT_WINDOW_EXPIRED"`).
  *       404:
  *         description: Comment, task, or project not found
  *

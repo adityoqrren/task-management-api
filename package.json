@@ -13,6 +13,7 @@
     "test:owner-transfer": "node --experimental-test-module-mocks --test tests/projectOwnerTransfer.test.js",
     "test:team-workload": "node --experimental-test-module-mocks --test tests/teamWorkload.test.js",
     "test:comment-mentions": "node --experimental-test-module-mocks --test tests/taskCommentMentions.test.js",
+    "test:comment-edit-window": "node --experimental-test-module-mocks --test tests/taskCommentEditTimeRestriction.test.js",
     "prisma:format:dev": "dotenv -e .env.dev -- prisma format",
     "prisma:validate:dev": "dotenv -e .env.dev -- prisma validate",
     "prisma:migrate:dev": "dotenv -e .env.dev -- prisma migrate dev"

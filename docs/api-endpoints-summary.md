@@ -568,6 +568,23 @@ create/edit also include `email`.
 { "status": "fail", "message": "MENTION_DUPLICATE_OFFSET: more than one mention starts at index 0" }
 ```
 
+### PATCH /api/tasks/:taskId/comments/:commentId (edit time restriction)
+
+Only the original comment owner can edit, and only while the backend current time is before
+`TaskComments.createdAt + 10 minutes`. Editing never changes `createdAt`, so the deadline is not
+reset. Requests at or after the deadline return HTTP 403 with `status: "fail"`,
+`code: "COMMENT_EDIT_WINDOW_EXPIRED"`, and message `"The comment editing period has expired."`.
+
+An edit attempt after the 10-minute window changes nothing (content, mention rows, mention
+notifications, project `lastActivityAt`) and publishes no events. Authorization middleware and Zod
+body validation run before the deadline check, so non-owner edits keep the existing 403 error shape
+(without `code`) and malformed bodies still return 400. Reads and comment deletion are not
+restricted by the edit window; a comment whose editable time has expired stays readable and can
+still be deleted by its owner or a project leader. `createdAt` remains the reference field returned
+to clients. No schema or migration change
+is required. Verified on 2026-12-14 with `verify_comment_edit_time_restriction.js` (8/8 checks
+passed); full request/response examples: `docs/task-comment-edit-time-restriction-api-guide.md`.
+
 ### Mention avatars
 `mentions[].profilePicture` is a ready-to-use presigned storage URL (valid 1 hour), not the R2 object
 key, and is `null` when the mentioned user has no photo. The same user mentioned twice in one comment
@@ -618,6 +635,9 @@ the row:
 `GET /api/notifications` excludes revoked rows, and `GET /api/notifications/unread-count` no longer
 counts them. `PATCH /api/notifications/:id/read` and `PATCH /api/notifications/read-all` ignore
 revoked rows (marking a revoked notification as read returns 404, mark-all-read skips them).
+Internal notification columns (`eventId`, `recipientId`) are not returned. `actorId` stays in the
+response so clients can resolve the actor's current profile (the `message` only has a creation-time
+name snapshot).
 
 * **Headers**: `Authorization: Bearer <token>`
 * **Verified Response (200 OK)** — relevant row from a mention notification:
@@ -625,9 +645,7 @@ revoked rows (marking a revoked notification as read returns 404, mark-all-read 
 ```json
 {
   "id": "14bacc40-32f3-48f8-8d89-967b16f10fcc",
-  "eventId": "event-39330265-0df3-435a-b0da-b20ccd36f97c",
   "type": "task.comment.mentioned",
-  "recipientId": "dde6ca36-db12-4658-946e-e5a5052d8256",
   "actorId": "3d959b0e-b1a2-4565-98a6-2516467a3711",
   "title": "New Mention",
   "message": "Comment Mention author 40482800 mentioned you in a comment on task \"Mention Task 40482800\" in project \"Comment Mentions 40482800\".",

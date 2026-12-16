@@ -18,6 +18,20 @@ export const getNotificationsByRecipient = async ({
     orderBy: {
       createdAt: 'desc'
     },
+    select: {
+      id: true,
+      type: true,
+      actorId: true,
+      title: true,
+      message: true,
+      entityType: true,
+      entityId: true,
+      projectId: true,
+      commentId: true,
+      isRead: true,
+      revokedAt: true,
+      createdAt: true,
+    },
     take: limit
   });
 };
