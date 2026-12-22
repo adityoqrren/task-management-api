@@ -225,6 +225,7 @@ Base path: `/api`. Interactive documentation is available at `/api-docs`.
 | GET | `/api/projects/:id/members` | List members |
 | GET | `/api/projects/:projectId/members/:memberId/task-summary` | Member task summary |
 | PATCH | `/api/projects/:projectId/members/:memberId/active` | Activate/deactivate a member (owner only) |
+| PATCH | `/api/projects/:id/owner` | Transfer project ownership (owner only) |
 
 ### Tasks
 
@@ -307,6 +308,7 @@ Rate limiting is Redis-backed. Limits apply per authenticated user or per IP
 | `npm run prisma:migrate:dev` | Apply migrations using `.env.dev` |
 | `npm run prisma:validate:dev` | Validate the Prisma schema |
 | `npm run prisma:format:dev` | Format the Prisma schema |
+| `npm run test:owner-transfer` | Run the mocked ownership-transfer unit tests (no DB) |
 
 ## Notes for deployment
 

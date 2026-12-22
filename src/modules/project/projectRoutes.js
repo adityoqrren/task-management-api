@@ -1,9 +1,9 @@
 import express from 'express';
 import { authenticate } from '../../shared/middlewares/authMiddlewares.js';
-import { handleAddProjectMember, handlePostProject, handleDeleteProject, handleGetProjectById, handleGetProjectMembers, handleGetMemberTaskSummary, handleGetProjects, handleUpdateProject, handleUpdateActiveProjectMember, handleArchiveProject, handleUnarchiveProject, handleSoftDeleteProject, handleGetProjectByIdFromAll, handleGetProjectTasks, handleRestoreSoftDeletedProject, handleGetProjectStatistics, handleGetRecentProjectTasks } from './controller/projectController.js';
+import { handleAddProjectMember, handlePostProject, handleDeleteProject, handleGetProjectById, handleGetProjectMembers, handleGetMemberTaskSummary, handleGetProjects, handleUpdateProject, handleUpdateActiveProjectMember, handleArchiveProject, handleUnarchiveProject, handleSoftDeleteProject, handleGetProjectByIdFromAll, handleGetProjectTasks, handleRestoreSoftDeletedProject, handleGetProjectStatistics, handleGetRecentProjectTasks, handleTransferProjectOwner } from './controller/projectController.js';
 import { checkProjectRole } from '../../shared/middlewares/checkProjectRole.js';
 import { validateRequest } from '../../shared/middlewares/validateRequest.js';
-import { postMemberSchema, postProjectSchema, updateMemberActiveStatusSchema } from './projectValidation.js';
+import { postMemberSchema, postProjectSchema, updateMemberActiveStatusSchema, transferProjectOwnerSchema } from './projectValidation.js';
 import { projectsLimiter } from '../../shared/middlewares/rateLimiter.js';
 ;
 
@@ -213,6 +213,64 @@ router.patch('/:id/unarchive', checkProjectRole(['LEADER']), handleUnarchiveProj
 router.patch('/:id/soft-delete', checkProjectRole(['LEADER']), handleSoftDeleteProject);
 router.patch('/:id/restore', checkProjectRole(['LEADER'], true), handleRestoreSoftDeletedProject);
 router.delete('/:id', checkProjectRole(['LEADER'], true), handleDeleteProject);
+
+/**
+ * @swagger
+ * /api/projects/{id}/owner:
+ *   patch:
+ *     summary: Transfer project ownership to another active member
+ *     description: >
+ *       Only the current project owner can transfer ownership. The selected member must be an
+ *       active member of the same project (`memberId` is a ProjectMembers.id, not a Users.id).
+ *       On success the new owner becomes LEADER, the previous owner becomes an inactive MEMBER,
+ *       and the previous owner's TODO / IN_PROGRESS task assignments are released. DONE assignments
+ *       and all archive/delete metadata are preserved.
+ *     tags: [Projects]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - memberId
+ *             properties:
+ *               memberId:
+ *                 type: string
+ *                 example: "uuid-project-member-id"
+ *     responses:
+ *       200:
+ *         description: Ownership transferred successfully
+ *         content:
+ *           application/json:
+ *             example:
+ *               status: "success"
+ *               message: "project ownership has been transferred"
+ *               data:
+ *                 projectId: "uuid-project"
+ *                 previousOwnerId: "uuid-previous-owner-user"
+ *                 previousOwnerMemberId: "uuid-previous-owner-member"
+ *                 newOwnerId: "uuid-new-owner-user"
+ *                 newOwnerMemberId: "uuid-new-owner-member"
+ *                 releasedTaskCount: 2
+ *       400:
+ *         description: Invalid body, self-transfer, or inactive target member
+ *       403:
+ *         description: Caller is not the project owner, or the project is archived
+ *       404:
+ *         description: Project or member not found
+ *       409:
+ *         description: Concurrent ownership transfer conflict
+ */
+router.patch('/:id/owner', validateRequest(transferProjectOwnerSchema), checkProjectRole(['LEADER']), handleTransferProjectOwner);
 
 /**
  * @swagger
