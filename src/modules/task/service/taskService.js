@@ -412,7 +412,8 @@ export const editTaskService = async ({ userId, taskId, ownerEmail, assigneeUser
   const assigneeEmail = editedTask.assignee?.user?.email ?? null;
 
   // send email to assignee (if has been assigned)
-  if (assigneeEmail) {
+  // Never notify the actor about their own action.
+  if (assigneeEmail && editedTask.assignee?.userId !== userId) {
     await sendEmailMessage({
       to: assigneeEmail,
       subject: "Task Updated",
@@ -458,16 +459,18 @@ export const editTaskService = async ({ userId, taskId, ownerEmail, assigneeUser
       },
     });
 
-    // send email to owner
-    await sendEmailMessage({
-      to: ownerEmail,
-      subject: "Task Updated",
-      text: `
-        Task owned by you (id : ${taskId}) has been updated.
-        title : ${title}
-        description : ${description}
-      `
-    });
+    // send email to owner, unless the owner is the actor
+    if (editedTask.project.owner !== userId) {
+      await sendEmailMessage({
+        to: ownerEmail,
+        subject: "Task Updated",
+        text: `
+          Task owned by you (id : ${taskId}) has been updated.
+          title : ${title}
+          description : ${description}
+        `
+      });
+    }
   }
 
   //TODO: invalidate project task
